@@ -1,0 +1,16 @@
+services:
+  jwt-workbench:
+    build: .
+    image: jwt-workbench
+    ports:
+      - "3000:3000"
+    environment:
+      # Optional access control. Leave unset (or empty) for an open app.
+      AUTH_SECRET: ${AUTH_SECRET:-}
+    volumes:
+      # Keeps the signing key and certificate across rebuilds and restarts.
+      - jwt-keys:/data/keys
+    restart: unless-stopped
+
+volumes:
+  jwt-keys:

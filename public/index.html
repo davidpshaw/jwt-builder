@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JWT Workbench</title>
+  <script>document.documentElement.dataset.theme = localStorage.getItem('jwtw-theme') || 'system';</script>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+  <script defer src="/vendor/alpine.js"></script>
+</head>
+<body>
+<main x-data="workbench()">
+  <header class="top">
+    <h1>JWT Workbench</h1>
+    <label class="theme">Theme
+      <select :value="theme" @change="setTheme($event.target.value)" aria-label="Theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" :aria-selected="tab === 'build'" @click="tab = 'build'">Build</button>
+    <button class="tab" role="tab" :aria-selected="tab === 'decode'" @click="tab = 'decode'">Decode</button>
+    <button class="tab" role="tab" :aria-selected="tab === 'key'" @click="tab = 'key'">Public key</button>
+  </div>
+
+  <!-- BUILD -->
+  <section x-show="tab === 'build'" role="tabpanel">
+    <template x-for="g in groups" :key="g.id">
+      <details class="group" :class="{ pinned: g.pinned }" :open="g.pinned || undefined"
+               @click="if (g.pinned && $event.target.closest('summary')) $event.preventDefault()">
+        <summary x-text="g.title"></summary>
+        <div class="body">
+          <template x-for="f in g.fields" :key="f.name">
+            <div class="field">
+              <label :for="'f-' + f.name">
+                <span x-text="f.label"></span>
+                <span class="tip-wrap" x-data="{ open: false }" @keydown.escape="open = false" @click.outside="open = false">
+                  <button type="button" class="tip-btn" :aria-expanded="open" :aria-label="'About ' + f.label"
+                          @click="open = !open" @mouseenter="open = true" @mouseleave="open = false">?</button>
+                  <span class="popover" x-show="open" x-cloak role="tooltip">
+                    <p x-text="f.tooltip"></p>
+                    <p><strong x-text="f.group === 'claim' ? 'Claim name:' : 'Header name:'"></strong> <code x-text="f.name"></code></p>
+                    <p><strong>Allowed:</strong> <span x-text="f.restriction"></span></p>
+                  </span>
+                </span>
+                <span class="hint" x-text="f.restriction"></span>
+              </label>
+
+              <template x-if="f.type === 'json' || f.type === 'string-list'">
+                <textarea :id="'f-' + f.name" x-model="values[f.name]" :class="{ invalid: errorFor(f.name) }"
+                          :placeholder="f.type === 'json' ? '{ &quot;kty&quot;: &quot;RSA&quot; }' : 'one per line'"></textarea>
+              </template>
+              <template x-if="f.type !== 'json' && f.type !== 'string-list'">
+                <input type="text" :id="'f-' + f.name" x-model="values[f.name]" :class="{ invalid: errorFor(f.name) }"
+                       autocomplete="off" spellcheck="false"
+                       :placeholder="f.type === 'numeric-date' ? 'now, +1h, -30m, 2030-01-01T00:00:00Z, or seconds' : ''"
+                       @change="if (f.type === 'numeric-date') commitDate(f)"
+                       @keydown.enter="if (f.type === 'numeric-date') commitDate(f)">
+              </template>
+
+              <div class="resolved" x-show="resolved[f.name]" x-text="resolved[f.name]"></div>
+              <div class="resolved" x-show="pending[f.name]">Press Enter or click away to apply</div>
+              <div class="error" x-show="errorFor(f.name)" x-text="errorFor(f.name)" role="alert"></div>
+
+              <label class="check" x-show="AUTOFILL.includes(f.name)">
+                <input type="checkbox" x-model="autofill[f.name]">
+                Fill from the built-in certificate
+              </label>
+            </div>
+          </template>
+        </div>
+      </details>
+    </template>
+
+    <h2>Custom claims</h2>
+    <template x-for="(row, i) in custom" :key="row.id">
+      <div>
+        <div class="row">
+          <input type="text" x-model="row.key" placeholder="claim name" aria-label="Custom claim name" :class="{ invalid: rowError(row) }">
+          <select class="sel" x-model="row.type" aria-label="Custom claim type">
+            <option value="string">string</option><option value="number">number</option>
+            <option value="boolean">boolean</option><option value="json">JSON</option>
+          </select>
+          <input type="text" x-model="row.value" :placeholder="rowPlaceholder(row)" aria-label="Custom claim value" :class="{ invalid: rowError(row) }">
+          <button type="button" class="icon-btn" @click="removeRow(i)" aria-label="Remove claim">&#10005;</button>
+        </div>
+        <div class="error" x-show="rowError(row)" x-text="rowError(row)" role="alert" style="margin-top:-10px;margin-bottom:18px"></div>
+      </div>
+    </template>
+    <div class="error" x-show="serverErrors.custom" x-text="serverErrors.custom" role="alert"></div>
+    <button type="button" class="btn secondary" @click="addRow()">+ Add claim</button>
+
+    <h2>Token</h2>
+    <div class="banner warn" x-show="warnings.length" role="status">
+      <template x-for="w in warnings" :key="w"><div>&#9888; <span x-text="w"></span></div></template>
+    </div>
+    <div class="banner bad" x-show="serverErrors._other" x-text="serverErrors._other" role="alert"></div>
+    <div class="token" aria-live="polite">
+      <template x-if="token">
+        <span><span class="h" x-text="segs[0]"></span>.<span class="p" x-text="segs[1]"></span>.<span class="s" x-text="segs[2]"></span></span>
+      </template>
+      <template x-if="!token"><span class="hint">Fix the highlighted fields to generate a token.</span></template>
+    </div>
+    <p>
+      <button type="button" class="btn" :disabled="!token" @click="copy()" x-text="copied ? 'Copied' : 'Copy token'"></button>
+      <button type="button" class="btn secondary" :disabled="!token" @click="sendToDecode()">Send to Decode</button>
+    </p>
+  </section>
+
+  <!-- DECODE -->
+  <section x-show="tab === 'decode'" x-cloak role="tabpanel">
+    <div class="field">
+      <label for="d-token">Token
+        <span class="tip-wrap" x-data="{ open: false }" @keydown.escape="open = false" @click.outside="open = false">
+          <button type="button" class="tip-btn" :aria-expanded="open" aria-label="About Token" @click="open = !open" @mouseenter="open = true" @mouseleave="open = false">?</button>
+          <span class="popover" x-show="open" x-cloak role="tooltip"><p>Paste any signed JWT (three dot-separated parts). It is decoded and checked as you paste.</p></span>
+        </span>
+      </label>
+      <textarea id="d-token" x-model="decodeInput" spellcheck="false" style="min-height:130px" placeholder="eyJhbGciOi..."></textarea>
+    </div>
+    <div class="field">
+      <label for="d-key">Verification key (optional)
+        <span class="tip-wrap" x-data="{ open: false }" @keydown.escape="open = false" @click.outside="open = false">
+          <button type="button" class="tip-btn" :aria-expanded="open" aria-label="About verification key" @click="open = !open" @mouseenter="open = true" @mouseleave="open = false">?</button>
+          <span class="popover" x-show="open" x-cloak role="tooltip"><p>The key used to check the signature. Leave blank to try this app's built-in key, which verifies tokens made on the Build tab.</p><p><strong>Allowed:</strong> PEM certificate, PEM public key, or a JWK / JWKS. Private keys are refused.</p></span>
+        </span>
+        <span class="hint">PEM certificate, PEM public key or JWK/JWKS. Blank = built-in key.</span>
+      </label>
+      <textarea id="d-key" x-model="decodeKey" spellcheck="false" style="min-height:130px" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+    </div>
+
+    <div class="banner bad" x-show="decodeError" x-text="decodeError" role="alert"></div>
+
+    <template x-if="decoded">
+      <div>
+        <h2>Result</h2>
+        <div :class="verdict.cls" style="font-size:24px;font-weight:700" role="status" x-text="(verdict.cls === 'ok' ? '✔ ' : verdict.cls === 'bad' ? '✘ ' : '⚠ ') + verdict.text"></div>
+        <div class="hint" x-text="decoded.verify.reason"></div>
+        <div class="hint" x-text="'Key used: ' + decoded.verify.keySource"></div>
+        <div style="margin:8px 0 20px">
+          <span :class="decoded.verify.timing.expired ? 'bad' : 'ok'" x-text="decoded.verify.timing.expired ? '✘ Expired' : '✔ Not expired'"></span> &nbsp;
+          <span :class="decoded.verify.timing.notYetValid ? 'bad' : 'ok'" x-text="decoded.verify.timing.notYetValid ? '✘ Not yet valid' : '✔ Not before OK'"></span>
+        </div>
+        <div class="panes">
+          <div class="pane"><h3>Header</h3>
+            <table><template x-for="r in rowsOf(decoded.header, 'header')" :key="r.name"><tr>
+              <td><span x-text="r.label || r.name"></span><template x-if="r.label"> <code x-text="r.name"></code></template></td>
+              <td class="mono" x-text="r.value"></td></tr></template></table>
+          </div>
+          <div class="pane"><h3>Payload</h3>
+            <template x-if="typeof decoded.payload === 'string'"><pre x-text="decoded.payload"></pre></template>
+            <table><template x-for="r in rowsOf(decoded.payload, 'claim')" :key="r.name"><tr>
+              <td><span x-text="r.label || r.name"></span><template x-if="r.label"> <code x-text="r.name"></code></template></td>
+              <td class="mono"><span x-text="r.value"></span><div class="hint" x-show="r.date" x-text="r.date"></div></td></tr></template></table>
+          </div>
+        </div>
+        <details style="margin-top:16px"><summary>Raw JSON</summary>
+          <pre x-text="JSON.stringify({ header: decoded.header, payload: decoded.payload }, null, 2)"></pre>
+        </details>
+      </div>
+    </template>
+  </section>
+
+  <!-- PUBLIC KEY -->
+  <section x-show="tab === 'key'" x-cloak role="tabpanel">
+    <p class="hint">Other apps can fetch these from this server without signing in. Tokens from the Build tab are signed with the matching private key (RS256).</p>
+    <div class="banner bad" x-show="keyError" x-text="keyError" role="alert"></div>
+    <template x-if="keyData">
+      <div>
+        <template x-for="item in [
+          { title: 'Public key (PEM)', url: '/public-key.pem', file: 'public-key.pem', text: keyData.pem },
+          { title: 'Certificate (PEM)', url: '/cert.pem', file: 'cert.pem', text: keyData.cert },
+          { title: 'JWKS', url: '/.well-known/jwks.json', file: 'jwks.json', text: keyData.jwks }]" :key="item.url">
+          <div class="field">
+            <h2 x-text="item.title" style="margin-top:12px"></h2>
+            <div class="hint">GET <code x-text="item.url"></code></div>
+            <pre class="pane" x-text="item.text" style="margin:10px 0"></pre>
+            <button type="button" class="btn secondary" @click="copyText(item.text)">Copy</button>
+            <button type="button" class="btn secondary" @click="download(item.file, item.text)">Download</button>
+          </div>
+        </template>
+      </div>
+    </template>
+  </section>
+</main>
+<style>[x-cloak] { display: none !important; }</style>
+</body>
+</html>
