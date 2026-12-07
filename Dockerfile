@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+# check=skip=SecretsUsedInArgOrEnv
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -7,15 +9,17 @@ COPY src ./src
 RUN npm run build
 
 FROM node:22-alpine
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl \
+ && mkdir -p /data/keys \
+ && chown node:node /data/keys
 ENV NODE_ENV=production KEY_DIR=/data/keys PORT=3000
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY public ./public
-COPY docker/entrypoint.sh ./docker/entrypoint.sh
-RUN chmod +x docker/entrypoint.sh && mkdir -p /data/keys && chown -R node:node /data /app
+COPY --chmod=755 docker/entrypoint.sh ./docker/entrypoint.sh
+# /app stays root-owned (read-only to the app); only the key volume is writable by node.
 USER node
 VOLUME /data/keys
 EXPOSE 3000
