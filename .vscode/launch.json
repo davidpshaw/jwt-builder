@@ -2,10 +2,10 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Docker Compose: build and run",
+      "name": "Docker Compose: pull and run",
       "type": "node-terminal",
       "request": "launch",
-      "command": "docker compose up --build",
+      "command": "docker compose pull && docker compose up",
       "cwd": "${workspaceFolder}"
     },
     {

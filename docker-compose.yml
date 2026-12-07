@@ -1,7 +1,6 @@
 services:
   jwt-workbench:
-    build: .
-    image: jwt-workbench
+    image: davidshawcodes/jwt-workbench:latest
     ports:
       - "3000:3000"
     environment:
