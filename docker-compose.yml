@@ -2,7 +2,8 @@ services:
   jwt-workbench:
     image: davidshawcodes/jwt-workbench:latest
     ports:
-      - "3000:3000"
+      # Host port (left) is set by HOST_PORT, default 3000; the app always listens on 3000 inside.
+      - "${HOST_PORT:-3000}:3000"
     environment:
       # Optional access control. Leave unset (or empty) for an open app.
       AUTH_SECRET: ${AUTH_SECRET:-}

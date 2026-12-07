@@ -25,6 +25,12 @@ docker build -t davidshawcodes/jwt-workbench .
 
 Open http://localhost:3000.
 
+If port 3000 is already taken on the host, set `HOST_PORT` (on the command line or in a `.env` file next to `docker-compose.yml`) to publish the app on another port. The app inside the container still listens on 3000.
+
+```
+HOST_PORT=3080 docker compose up -d   # then open http://localhost:3080
+```
+
 The signing key lives in the `jwt-keys` volume. Without a mounted volume, a fresh container makes a new key and old tokens stop verifying. To rotate the key, delete the files in the volume and restart.
 
 ## Optional access control

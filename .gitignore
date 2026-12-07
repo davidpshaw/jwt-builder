@@ -3,3 +3,4 @@ dist
 .superpowers
 keys
 .DS_Store
+.env
